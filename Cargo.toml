@@ -1,0 +1,21 @@
+[package]
+name = "gitstrata"
+version = "1.0.0"
+edition = "2021"
+authors = ["birthdates"]
+description = "Interactive Git repository archeology, hotspot, temporal coupling, ownership, and diff-risk analyzer with a built-in web studio."
+license = "GPL-3.0-only"
+repository = "https://github.com/birthdates/gitstrata"
+readme = "README.md"
+keywords = ["git", "analytics", "hotspots", "code-health", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+
+[[bin]]
+name = "gitstrata"
+path = "src/main.rs"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+opt-level = 3

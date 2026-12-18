@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>gitstrata — Repository Archeology Studio</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --surface: #111821;
+    --surface-2: #161f2b;
+    --border: #1f2b3a;
+    --border-hi: #2d3e52;
+    --text: #e6edf5;
+    --muted: #8b9bb0;
+    --faint: #5b6b80;
+    --accent: #38bdf8;
+    --green: #34d399;
+    --yellow: #fbbf24;
+    --orange: #fb923c;
+    --red: #f87171;
+    --purple: #a78bfa;
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; line-height: 1.5; min-height: 100vh; }
+  body { background-image: radial-gradient(circle at 15% -10%, rgba(56,189,248,0.08), transparent 45%), radial-gradient(circle at 85% 0%, rgba(167,139,250,0.07), transparent 40%); }
+
+  header {
+    position: sticky; top: 0; z-index: 30;
+    backdrop-filter: blur(12px); background: rgba(11,15,20,0.88);
+    border-bottom: 1px solid var(--border);
+  }
+  .header-inner {
+    max-width: 1360px; margin: 0 auto; padding: 14px 24px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: linear-gradient(135deg, #0ea5e9, #6366f1);
+    display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 16px;
+    box-shadow: 0 4px 16px rgba(14,165,233,0.28);
+  }
+  .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
+  .brand .repo { color: var(--muted); font-family: var(--mono); font-size: 12px; font-weight: 500; }
+  .pill {
+    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+    padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border-hi); color: var(--accent); background: rgba(56,189,248,0.1);
+  }
+  .pill.crit { color: var(--red); border-color: rgba(248,113,113,0.35); background: rgba(248,113,113,0.12); }
+  .pill.high { color: var(--yellow); border-color: rgba(251,191,36,0.35); background: rgba(251,191,36,0.12); }
+  .pill.medium { color: var(--accent); border-color: rgba(56,189,248,0.35); background: rgba(56,189,248,0.12); }
+  .pill.low { color: var(--green); border-color: rgba(52,211,153,0.35); background: rgba(52,211,153,0.12); }
+
+  nav.tabs { display: flex; gap: 4px; background: var(--surface); border: 1px solid var(--border); padding: 4px; border-radius: 10px; }
+  nav.tabs button {
+    background: transparent; border: none; color: var(--muted); padding: 6px 14px; border-radius: 7px;
+    font-size: 13px; font-weight: 500; cursor: pointer; transition: all .15s;
+  }
+  nav.tabs button:hover { color: var(--text); }
+  nav.tabs button.active { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-hi); }
+
+  .actions { display: flex; gap: 8px; align-items: center; }
+  .btn {
+    background: var(--surface); border: 1px solid var(--border-hi); color: var(--text);
+    padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 500; cursor: pointer; transition: all .15s;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  main { max-width: 1360px; margin: 0 auto; padding: 24px; }
+  .view { display: none; }
+  .view.active { display: block; animation: fade .18s ease-out; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px;
+    box-shadow: 0 1px 0 rgba(255,255,255,0.02) inset;
+  }
+  .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+  .kpi-value { font-size: 28px; font-weight: 700; letter-spacing: -0.03em; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .kpi-sub { font-size: 12px; color: var(--faint); margin-top: 2px; }
+
+  .grid-2 { display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .grid-even { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  @media (max-width: 980px) { .grid-2, .grid-even { grid-template-columns: 1fr; } }
+
+  .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 12px; flex-wrap: wrap; }
+  .card-title { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+  .card-sub { font-size: 12px; color: var(--muted); }
+
+  .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  input[type="search"], select {
+    background: var(--bg); border: 1px solid var(--border-hi); color: var(--text);
+    padding: 6px 10px; border-radius: 7px; font-size: 12px; outline: none;
+  }
+  input[type="search"]:focus, select:focus { border-color: var(--accent); }
+  label.toggle { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+
+  /* Heatmap */
+  .heatmap-wrap { overflow-x: auto; padding-bottom: 4px; }
+  .heatmap { display: flex; gap: 3px; }
+  .hm-col { display: flex; flex-direction: column; gap: 3px; }
+  .hm-cell { width: 13px; height: 13px; border-radius: 3px; background: #161f2b; border: 1px solid rgba(255,255,255,0.03); cursor: pointer; transition: transform .1s; }
+  .hm-cell:hover { transform: scale(1.25); border-color: var(--accent); }
+  .hm-l1 { background: #0d4429; }
+  .hm-l2 { background: #006d32; }
+  .hm-l3 { background: #26a641; }
+  .hm-l4 { background: #39d353; }
+  .legend { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--faint); margin-top: 10px; justify-content: flex-end; }
+  .legend .hm-cell { width: 11px; height: 11px; }
+
+  /* Bars */
+  .type-row { display: grid; grid-template-columns: 76px 1fr 48px; align-items: center; gap: 10px; margin-bottom: 9px; font-size: 12px; }
+  .type-bar-bg { height: 8px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
+  .type-bar-fill { height: 100%; border-radius: 99px; }
+
+  /* Table */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th {
+    text-align: left; padding: 9px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em;
+    color: var(--muted); border-bottom: 1px solid var(--border); font-weight: 600; white-space: nowrap; user-select: none;
+  }
+  th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td { padding: 9px 10px; border-bottom: 1px solid rgba(31,43,58,0.65); vertical-align: middle; }
+  tr:hover td { background: rgba(56,189,248,0.04); }
+  .path { font-family: var(--mono); font-size: 12px; color: var(--text); }
+  .path .dir { color: var(--faint); }
+  .score-bar { width: 84px; height: 6px; background: var(--surface-2); border-radius: 99px; overflow: hidden; display: inline-block; vertical-align: middle; margin-left: 6px; }
+  .score-fill { height: 100%; border-radius: 99px; }
+
+  /* Treemap */
+  #treemap { position: relative; width: 100%; height: 390px; border-radius: 9px; overflow: hidden; background: var(--bg); border: 1px solid var(--border); }
+  .tm-node {
+    position: absolute; border: 1px solid rgba(11,15,20,0.85); padding: 6px 8px; overflow: hidden; cursor: pointer;
+    transition: filter .12s; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .tm-node:hover { filter: brightness(1.18); z-index: 5; border-color: #fff; }
+  .tm-label { font-family: var(--mono); font-size: 11px; font-weight: 600; color: rgba(255,255,255,0.95); text-shadow: 0 1px 2px rgba(0,0,0,0.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tm-meta { font-size: 10px; color: rgba(255,255,255,0.78); font-variant-numeric: tabular-nums; }
+
+  /* Coupling Canvas */
+  #couplingCanvas { width: 100%; height: 420px; display: block; border-radius: 9px; background: #080c11; border: 1px solid var(--border); cursor: grab; }
+  #couplingCanvas:active { cursor: grabbing; }
+
+  /* Tooltip */
+  #tooltip {
+    position: fixed; pointer-events: none; z-index: 100; display: none;
+    background: rgba(17,24,33,0.97); border: 1px solid var(--border-hi); border-radius: 9px;
+    padding: 9px 12px; font-size: 12px; color: var(--text); max-width: 320px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+  }
+  #tooltip .tt-title { font-family: var(--mono); font-weight: 600; margin-bottom: 4px; color: var(--accent); word-break: break-all; }
+  #tooltip .tt-row { display: flex; justify-content: space-between; gap: 16px; color: var(--muted); }
+  #tooltip .tt-row strong { color: var(--text); font-variant-numeric: tabular-nums; }
+
+  /* Risk items */
+  .finding {
+    display: grid; grid-template-columns: 74px 1fr 78px; gap: 14px; align-items: center;
+    padding: 13px 16px; background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 10px; margin-bottom: 10px;
+  }
+  .finding .msg { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .finding .pts { text-align: right; font-family: var(--mono); font-weight: 700; font-size: 13px; color: var(--text); }
+
+  footer { max-width: 1360px; margin: 12px auto 32px; padding: 0 24px; color: var(--faint); font-size: 11.5px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="header-inner">
+    <div class="brand">
+      <div class="logo">G</div>
+      <div>
+        <h1>gitstrata <span id="demoPill" class="pill" style="display:none">Demo</span></h1>
+        <div class="repo" id="repoName">loading…</div>
+      </div>
+    </div>
+    <nav class="tabs" id="tabs">
+      <button class="active" data-tab="overview">Overview</button>
+      <button data-tab="hotspots">Hotspots</button>
+      <button data-tab="coupling">Coupling Graph</button>
+      <button data-tab="ownership">Ownership &amp; Bus Factor</button>
+      <button data-tab="risk">Diff Risk Gate</button>
+    </nav>
+    <div class="actions">
+      <button class="btn" id="exportJsonBtn" title="Download JSON report">Export JSON</button>
+      <button class="btn" id="refreshBtn" style="display:none">Refresh</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- OVERVIEW -->
+  <section id="view-overview" class="view active">
+    <div class="kpi-grid" id="kpiGrid"></div>
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Commit Activity Heatmap</div>
+            <div class="card-sub" id="heatmapSub">Daily commit cadence across the analyzed history</div>
+          </div>
+        </div>
+        <div class="heatmap-wrap"><div class="heatmap" id="heatmap"></div></div>
+        <div class="legend"><span>Less</span><span class="hm-cell"></span><span class="hm-cell hm-l1"></span><span class="hm-cell hm-l2"></span><span class="hm-cell hm-l3"></span><span class="hm-cell hm-l4"></span><span>More</span></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Conventional Commit Breakdown</div>
+            <div class="card-sub">Distribution of change intent inferred from commit messages</div>
+          </div>
+        </div>
+        <div id="commitTypes"></div>
+      </div>
+    </div>
+    <div class="grid-even">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Weekly Churn Velocity</div>
+            <div class="card-sub">Lines added (emerald) vs deleted (coral) per week</div>
+          </div>
+        </div>
+        <div id="velocityChart"></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Top Contributors</div>
+            <div class="card-sub">Commits, net lines, and breadth of files touched</div>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="authorTable"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HOTSPOTS -->
+  <section id="view-hotspots" class="view">
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Codebase Hotspot Treemap</div>
+          <div class="card-sub">Area encodes LOC or Churn; color encodes composite Hotspot Risk Score (churn × complexity)</div>
+        </div>
+        <div class="controls">
+          <select id="tmMetric">
+            <option value="churn">Size by Churn</option>
+            <option value="loc">Size by LOC</option>
+            <option value="commits">Size by Commits</option>
+          </select>
+        </div>
+      </div>
+      <div id="treemap"></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Ranked Hotspot Files</div>
+          <div class="card-sub">Files combining high churn and high structural complexity are top refactoring candidates</div>
+        </div>
+        <div class="controls">
+          <input type="search" id="hotspotSearch" placeholder="Filter by path or author…" />
+          <select id="hotspotTier">
+            <option value="all">All tiers</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap"><table id="hotspotTable"></table></div>
+    </div>
+  </section>
+
+  <!-- COUPLING -->
+  <section id="view-coupling" class="view">
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Temporal Coupling Network</div>
+          <div class="card-sub">Drag nodes to explore hidden co-change dependencies. Purple edges cross directory boundaries.</div>
+        </div>
+        <div class="controls">
+          <label class="toggle">Min confidence <input type="range" id="confSlider" min="35" max="95" value="45" /> <span id="confVal">45%</span></label>
+          <label class="toggle"><input type="checkbox" id="crossOnly" /> Cross-directory only</label>
+        </div>
+      </div>
+      <canvas id="couplingCanvas" width="1200" height="420"></canvas>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Coupled File Pairs</div>
+          <div class="card-sub">Co-change confidence, Jaccard similarity, and directional probabilities</div>
+        </div>
+      </div>
+      <div class="table-wrap"><table id="couplingTable"></table></div>
+    </div>
+  </section>
+
+  <!-- OWNERSHIP -->
+  <section id="view-ownership" class="view">
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Directory Ownership Matrix</div>
+          <div class="card-sub">Top-level directory concentration and bus-factor-1 counts</div>
+        </div>
+      </div>
+      <div class="table-wrap"><table id="dirOwnerTable"></table></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Per-File Bus Factor &amp; Knowledge Risk</div>
+          <div class="card-sub">Uses exponential time decay so recent contributors carry higher weight</div>
+        </div>
+        <div class="controls">
+          <input type="search" id="ownerSearch" placeholder="Filter file or owner…" />
+        </div>
+      </div>
+      <div class="table-wrap"><table id="ownerTable"></table></div>
+    </div>
+  </section>
+
+  <!-- RISK -->
+  <section id="view-risk" class="view">
+    <div id="riskContent"></div>
+  </section>
+</main>
+
+<footer>
+  <div>gitstrata — Licensed under GPL-3.0-only</div>
+  <div id="metaFooter"></div>
+</footer>
+
+<div id="tooltip"></div>
+
+<script>
+const EMBEDDED_REPORT = /*__GITSTRATA_DATA__*/null;
+let REPORT = null;
+let graphState = null;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtNum = n => Number(n || 0).toLocaleString();
+const fmtPct = v => (Number(v || 0) * 100).toFixed(0) + '%';
+const splitPath = p => {
+  const i = p.lastIndexOf('/');
+  return i === -1 ? ['', p] : [p.slice(0, i + 1), p.slice(i + 1)];
+};
+const tierColor = t => ({ critical:'#f87171', high:'#fbbf24', medium:'#38bdf8', low:'#34d399' }[t] || '#8b9bb0');
+const scoreColor = s => s >= 75 ? '#e11d48' : s >= 50 ? '#d97706' : s >= 25 ? '#0284c7' : '#059669';
+
+const tt = document.getElementById('tooltip');
+function showTip(ev, title, rows) {
+  tt.innerHTML = `<div class="tt-title">${esc(title)}</div>` +
+    rows.map(([k,v]) => `<div class="tt-row"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`).join('');
+  tt.style.display = 'block';
+  const x = Math.min(window.innerWidth - tt.offsetWidth - 14, ev.clientX + 14);
+  const y = Math.min(window.innerHeight - tt.offsetHeight - 14, ev.clientY + 14);
+  tt.style.left = Math.max(8, x) + 'px';
+  tt.style.top = Math.max(8, y) + 'px';
+}
+function hideTip() { tt.style.display = 'none'; }
+
+async function loadReport() {
+  if (EMBEDDED_REPORT) {
+    REPORT = EMBEDDED_REPORT;
+  } else {
+    document.getElementById('refreshBtn').style.display = '';
+    const res = await fetch('/api/report');
+    REPORT = await res.json();
+  }
+  renderAll();
+}
+
+function renderAll() {
+  const s = REPORT.summary;
+  document.getElementById('repoName').textContent = s.repoName;
+  document.getElementById('demoPill').style.display = s.isDemo ? '' : 'none';
+  document.getElementById('metaFooter').textContent =
+    `Analyzed ${fmtNum(s.totalCommits)} commits (${s.skippedBulkCommits} bulk skipped) · ${fmtNum(s.totalFiles)} files · ${new Date(s.generatedAt * 1000).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+
+  renderKPIs();
+  renderHeatmap();
+  renderCommitTypes();
+  renderVelocityChart();
+  renderAuthorTable();
+  renderTreemap();
+  renderHotspotTable();
+  renderCouplingTable();
+  renderOwnership();
+  renderRisk();
+  if (document.getElementById('view-coupling').classList.contains('active')) {
+    initCouplingGraph();
+  }
+}
+
+function renderKPIs() {
+  const s = REPORT.summary;
+  const hCol = s.overallHealthScore >= 75 ? 'var(--green)' : s.overallHealthScore >= 50 ? 'var(--yellow)' : 'var(--red)';
+  const cards = [
+    ['Health Score', `${s.overallHealthScore.toFixed(1)}`, 'out of 100 (composite)', hCol],
+    ['Commits', fmtNum(s.totalCommits), `${REPORT.timeline.activeDays} active days · ${REPORT.timeline.longestStreakDays}d streak`, 'var(--text)'],
+    ['Total Churn', fmtNum(s.totalChurn), `${fmtNum(s.totalLoc)} LOC across ${fmtNum(s.totalFiles)} files`, 'var(--accent)'],
+    ['Hotspots', `${s.criticalHotspots} / ${s.highHotspots}`, 'critical / high risk files', s.criticalHotspots > 0 ? 'var(--red)' : 'var(--yellow)'],
+    ['Coupled Pairs', fmtNum(s.coupledPairs), 'co-change dependencies found', 'var(--purple)'],
+    ['Bus Factor = 1', fmtNum(s.busFactor1Files), `${s.totalAuthors} total contributors`, s.busFactor1Files > 0 ? 'var(--yellow)' : 'var(--green)'],
+  ];
+  document.getElementById('kpiGrid').innerHTML = cards.map(([label, val, sub, color]) =>
+    `<div class="card"><div class="kpi-label">${esc(label)}</div><div class="kpi-value" style="color:${color}">${esc(val)}</div><div class="kpi-sub">${esc(sub)}</div></div>`
+  ).join('');
+}
+
+function renderHeatmap() {
+  const el = document.getElementById('heatmap');
+  const map = new Map(REPORT.timeline.daily.map(d => [d.date, d]));
+  const end = new Date((REPORT.summary.rangeEnd || Date.now()/1000) * 1000);
+  end.setUTCHours(0,0,0,0);
+  const start = new Date(end);
+  start.setUTCDate(end.getUTCDate() - 181);
+  // Align to Sunday.
+  start.setUTCDate(start.getUTCDate() - start.getUTCDay());
+
+  const maxCommits = Math.max(1, ...REPORT.timeline.daily.map(d => d.commits));
+  let html = '';
+  const cur = new Date(start);
+  while (cur <= end) {
+    html += '<div class="hm-col">';
+    for (let d = 0; d < 7; d++) {
+      const iso = cur.toISOString().slice(0, 10);
+      const entry = map.get(iso);
+      let cls = 'hm-cell';
+      if (entry && entry.commits > 0) {
+        const r = entry.commits / maxCommits;
+        cls += r > 0.72 ? ' hm-l4' : r > 0.48 ? ' hm-l3' : r > 0.24 ? ' hm-l2' : ' hm-l1';
+      }
+      const c = entry ? entry.commits : 0;
+      const ch = entry ? entry.churn : 0;
+      html += `<div class="${cls}" data-date="${iso}" data-c="${c}" data-ch="${ch}"></div>`;
+      cur.setUTCDate(cur.getUTCDate() + 1);
+    }
+    html += '</div>';
+  }
+  el.innerHTML = html;
+  el.querySelectorAll('.hm-cell').forEach(cell => {
+    cell.addEventListener('mousemove', e => showTip(e, cell.dataset.date, [
+      ['Commits', cell.dataset.c],
+      ['Churn lines', fmtNum(cell.dataset.ch)],
+    ]));
+    cell.addEventListener('mouseleave', hideTip);
+  });
+}
+
+function renderCommitTypes() {
+  const types = REPORT.timeline.commitTypes || {};
+  const colors = { feat:'#38bdf8', fix:'#f87171', refactor:'#a78bfa', test:'#34d399', docs:'#fbbf24', perf:'#fb923c', chore:'#64748b', other:'#475569' };
+  const entries = Object.entries(types).sort((a,b) => b[1] - a[1]);
+  const total = Math.max(1, entries.reduce((acc, [,v]) => acc + v, 0));
+  document.getElementById('commitTypes').innerHTML = entries.map(([k, v]) => {
+    const pct = (v / total) * 100;
+    return `<div class="type-row"><span style="font-family:var(--mono);color:${colors[k]||'#94a3b8'}">${esc(k)}</span><div class="type-bar-bg"><div class="type-bar-fill" style="width:${pct.toFixed(1)}%;background:${colors[k]||'#64748b'}"></div></div><span style="text-align:right;color:var(--muted);font-variant-numeric:tabular-nums">${pct.toFixed(0)}%</span></div>`;
+  }).join('') || '<div class="card-sub">No commit subjects recorded.</div>';
+}
+
+function renderVelocityChart() {
+  const weeks = REPORT.timeline.weekly.slice(-26);
+  const el = document.getElementById('velocityChart');
+  if (!weeks.length) { el.innerHTML = '<div class="card-sub">No weekly data.</div>'; return; }
+  const W = 560, H = 190, padL = 36, padR = 10, padT = 10, padB = 24;
+  const maxV = Math.max(10, ...weeks.map(w => Math.max(w.additions, w.deletions)));
+  const bw = (W - padL - padR) / weeks.length;
+  let bars = '';
+  weeks.forEach((w, i) => {
+    const x = padL + i * bw;
+    const ah = ((w.additions / maxV) * (H - padT - padB));
+    const dh = ((w.deletions / maxV) * (H - padT - padB));
+    bars += `<rect x="${(x+1).toFixed(1)}" y="${(H-padB-ah).toFixed(1)}" width="${Math.max(2, bw*0.42).toFixed(1)}" height="${ah.toFixed(1)}" rx="2" fill="#34d399" opacity="0.88"><title>${w.weekStart}: +${w.additions} / -${w.deletions} (${w.commits} commits)</title></rect>`;
+    bars += `<rect x="${(x+1+bw*0.44).toFixed(1)}" y="${(H-padB-dh).toFixed(1)}" width="${Math.max(2, bw*0.42).toFixed(1)}" height="${dh.toFixed(1)}" rx="2" fill="#f87171" opacity="0.78"><title>${w.weekStart}: +${w.additions} / -${w.deletions} (${w.commits} commits)</title></rect>`;
+    if (i % Math.ceil(weeks.length / 5) === 0) {
+      bars += `<text x="${x.toFixed(1)}" y="${H-6}" fill="#5b6b80" font-size="10" font-family="var(--mono)">${w.weekStart.slice(5)}</text>`;
+    }
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">
+    <line x1="${padL}" y1="${H-padB}" x2="${W-padR}" y2="${H-padB}" stroke="#1f2b3a"/>
+    <text x="${padL-6}" y="${padT+8}" text-anchor="end" fill="#5b6b80" font-size="10">${fmtNum(maxV)}</text>
+    <text x="${padL-6}" y="${H-padB}" text-anchor="end" fill="#5b6b80" font-size="10">0</text>
+    ${bars}
+  </svg>`;
+}
+
+function renderAuthorTable() {
+  const rows = REPORT.timeline.authors.slice(0, 8);
+  document.getElementById('authorTable').innerHTML = `<thead><tr><th>Author</th><th class="num">Commits</th><th class="num">Share</th><th class="num">+ / -</th><th class="num">Files</th></tr></thead><tbody>` +
+    rows.map(a => `<tr><td><strong>${esc(a.name)}</strong></td><td class="num">${fmtNum(a.commits)}</td><td class="num">${fmtPct(a.share)}</td><td class="num"><span style="color:var(--green)">+${fmtNum(a.additions)}</span> <span style="color:var(--red)">-${fmtNum(a.deletions)}</span></td><td class="num">${fmtNum(a.filesTouched)}</td></tr>`).join('') + '</tbody>';
+}
+
+/* Squarified-style slice-and-dice treemap */
+function layoutTreemap(items, x, y, w, h, horizontal) {
+  if (!items.length || w <= 0 || h <= 0) return [];
+  if (items.length === 1) return [{ ...items[0], x, y, w, h }];
+  const total = items.reduce((s, i) => s + i.val, 0) || 1;
+  let acc = 0, splitIdx = 0;
+  for (let i = 0; i < items.length; i++) {
+    acc += items[i].val;
+    splitIdx = i + 1;
+    if (acc >= total * 0.5) break;
+  }
+  const left = items.slice(0, splitIdx);
+  const right = items.slice(splitIdx);
+  const ratio = acc / total;
+  if (horizontal) {
+    const lw = w * ratio;
+    return layoutTreemap(left, x, y, lw, h, !horizontal).concat(layoutTreemap(right, x + lw, y, w - lw, h, !horizontal));
+  } else {
+    const lh = h * ratio;
+    return layoutTreemap(left, x, y, w, lh, !horizontal).concat(layoutTreemap(right, x, y + lh, w, h - lh, !horizontal));
+  }
+}
+
+function renderTreemap() {
+  const container = document.getElementById('treemap');
+  const metric = document.getElementById('tmMetric').value;
+  const W = container.clientWidth || 1200;
+  const H = container.clientHeight || 390;
+  const items = REPORT.hotspots.slice(0, 32).map(h => ({
+    h, val: Math.max(1, h[metric] || h.commits || 1)
+  })).sort((a, b) => b.val - a.val);
+  const nodes = layoutTreemap(items, 0, 0, W, H, W >= H);
+  container.innerHTML = nodes.map(n => {
+    const [, base] = splitPath(n.h.path);
+    const bg = scoreColor(n.h.score);
+    const showText = n.w > 64 && n.h > 34;
+    return `<div class="tm-node" style="left:${n.x.toFixed(1)}px;top:${n.y.toFixed(1)}px;width:${n.w.toFixed(1)}px;height:${n.h.toFixed(1)}px;background:${bg}cc" data-path="${esc(n.h.path)}">` +
+      (showText ? `<div class="tm-label">${esc(base)}</div><div class="tm-meta">${n.h.score.toFixed(0)} · ${n.h.commits}c</div>` : '') +
+      `</div>`;
+  }).join('');
+  const byPath = new Map(REPORT.hotspots.map(h => [h.path, h]));
+  container.querySelectorAll('.tm-node').forEach(el => {
+    const h = byPath.get(el.dataset.path);
+    el.addEventListener('mousemove', e => showTip(e, h.path, [
+      ['Hotspot score', `${h.score.toFixed(1)} / 100 (${h.tier})`],
+      ['Commits', h.commits],
+      ['Churn', fmtNum(h.churn)],
+      ['LOC', fmtNum(h.loc)],
+      ['Complexity', h.complexity.toFixed(1)],
+      ['Top owner', h.topAuthor],
+    ]));
+    el.addEventListener('mouseleave', hideTip);
+  });
+}
+
+function renderHotspotTable() {
+  const q = (document.getElementById('hotspotSearch').value || '').toLowerCase();
+  const tier = document.getElementById('hotspotTier').value;
+  const rows = REPORT.hotspots.filter(h =>
+    (tier === 'all' || h.tier === tier) &&
+    (!q || h.path.toLowerCase().includes(q) || h.topAuthor.toLowerCase().includes(q))
+  );
+  document.getElementById('hotspotTable').innerHTML = `<thead><tr><th>Tier</th><th>File</th><th class="num">Score</th><th class="num">Commits</th><th class="num">Churn</th><th class="num">LOC</th><th class="num">Complexity</th><th>Top Author</th></tr></thead><tbody>` +
+    rows.map(h => {
+      const [d, f] = splitPath(h.path);
+      return `<tr><td><span class="pill ${h.tier === 'critical' ? 'crit' : h.tier}">${h.tier}</span></td><td class="path"><span class="dir">${esc(d)}</span>${esc(f)}</td><td class="num"><strong>${h.score.toFixed(1)}</strong><span class="score-bar"><span class="score-fill" style="width:${h.score}%;background:${tierColor(h.tier)}"></span></span></td><td class="num">${h.commits}</td><td class="num">${fmtNum(h.churn)}</td><td class="num">${fmtNum(h.loc)}</td><td class="num">${h.complexity.toFixed(1)}</td><td>${esc(h.topAuthor)}</td></tr>`;
+    }).join('') + '</tbody>';
+}
+
+function renderCouplingTable() {
+  const minConf = Number(document.getElementById('confSlider').value) / 100;
+  const crossOnly = document.getElementById('crossOnly').checked;
+  document.getElementById('confVal').textContent = Math.round(minConf * 100) + '%';
+  const rows = REPORT.coupling.filter(c => c.confidence >= minConf && (!crossOnly || c.crossDirectory));
+  document.getElementById('couplingTable').innerHTML = `<thead><tr><th class="num">Confidence</th><th class="num">Shared</th><th class="num">Jaccard</th><th>File A</th><th>File B</th><th>Scope</th></tr></thead><tbody>` +
+    rows.map(c => `<tr><td class="num"><strong style="color:${c.confidence >= 0.75 ? 'var(--red)' : c.confidence >= 0.55 ? 'var(--yellow)' : 'var(--accent)'}">${fmtPct(c.confidence)}</strong></td><td class="num">${c.sharedCommits}×</td><td class="num">${c.jaccard.toFixed(2)}</td><td class="path">${esc(c.fileA)}</td><td class="path">${esc(c.fileB)}</td><td>${c.crossDirectory ? '<span class="pill high">Cross-dir</span>' : '<span class="pill low">Same dir</span>'}</td></tr>`).join('') + '</tbody>';
+}
+
+function renderOwnership() {
+  document.getElementById('dirOwnerTable').innerHTML = `<thead><tr><th>Directory</th><th class="num">Files</th><th class="num">BF = 1 Files</th><th class="num">Authors</th><th class="num">Total Churn</th><th>Primary Owner</th><th class="num">Owner Share</th></tr></thead><tbody>` +
+    REPORT.directoryOwnership.map(d => `<tr><td class="path">${esc(d.directory)}/</td><td class="num">${d.files}</td><td class="num" style="color:${d.busFactor1Files > 0 ? 'var(--yellow)' : 'var(--green)'}">${d.busFactor1Files}</td><td class="num">${d.authorCount}</td><td class="num">${fmtNum(d.totalChurn)}</td><td>${esc(d.primaryOwner)}</td><td class="num">${fmtPct(d.primaryShare)}</td></tr>`).join('') + '</tbody>';
+
+  const q = (document.getElementById('ownerSearch').value || '').toLowerCase();
+  const rows = REPORT.ownership.filter(o => !q || o.path.toLowerCase().includes(q) || o.primaryOwner.toLowerCase().includes(q));
+  document.getElementById('ownerTable').innerHTML = `<thead><tr><th>Risk</th><th>File</th><th class="num">BF(50%)</th><th class="num">BF(80%)</th><th>Primary Owner</th><th class="num">Share</th><th class="num">Commits</th></tr></thead><tbody>` +
+    rows.map(o => {
+      const [d, f] = splitPath(o.path);
+      return `<tr><td><span class="pill ${o.knowledgeRisk === 'critical' ? 'crit' : o.knowledgeRisk}">${o.knowledgeRisk}</span></td><td class="path"><span class="dir">${esc(d)}</span>${esc(f)}</td><td class="num">${o.busFactor50}</td><td class="num">${o.busFactor80}</td><td>${esc(o.primaryOwner)}</td><td class="num">${fmtPct(o.primaryShare)}</td><td class="num">${o.totalCommits}</td></tr>`;
+    }).join('') + '</tbody>';
+}
+
+function renderRisk() {
+  const r = REPORT.risk;
+  const el = document.getElementById('riskContent');
+  if (!r) {
+    el.innerHTML = `<div class="card"><div class="card-title">No diff risk target available</div><div class="card-sub" style="margin-top:6px">Run <code>gitstrata risk --range origin/main..HEAD</code> to score a pull request diff against historical hotspots, bus-factor silos, and missing temporally coupled partners.</div></div>`;
+    return;
+  }
+  const color = tierColor(r.tier);
+  el.innerHTML = `<div class="card" style="margin-bottom:16px">
+    <div class="card-head">
+      <div>
+        <div class="card-title">PR / Diff Risk Gate: <span class="path" style="color:var(--accent)">${esc(r.target)}</span></div>
+        <div class="card-sub">${r.filesChanged} files changed · +${fmtNum(r.additions)} / -${fmtNum(r.deletions)} lines</div>
+      </div>
+      <div style="text-align:right">
+        <div style="font-size:32px;font-weight:800;color:${color};line-height:1">${r.score.toFixed(1)}<span style="font-size:14px;color:var(--muted)">/100</span></div>
+        <span class="pill ${r.tier === 'critical' ? 'crit' : r.tier}">${r.tier} risk</span>
+      </div>
+    </div>
+    <div style="margin-top:16px">` +
+    (r.findings.length ? r.findings.map(f =>
+      `<div class="finding"><div><span class="pill ${f.severity === 'critical' ? 'crit' : f.severity}">${esc(f.severity)}</span></div><div><div class="path">${esc(f.path)} <span style="color:var(--faint);font-family:var(--sans);font-size:11px">(${esc(f.kind.replace('_',' '))})</span></div><div class="msg">${esc(f.message)}</div></div><div class="pts">+${f.points.toFixed(1)} pts</div></div>`
+    ).join('') : `<div class="card-sub" style="color:var(--green)">✓ Clean diff — no hotspot, silo, or missing-coupling warnings.</div>`) +
+    `</div></div>`;
+}
+
+/* Interactive Force-Directed Temporal Coupling Graph */
+function initCouplingGraph() {
+  const canvas = document.getElementById('couplingCanvas');
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth || 1200;
+  const H = 420;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const minConf = Number(document.getElementById('confSlider').value) / 100;
+  const crossOnly = document.getElementById('crossOnly').checked;
+  const edges = REPORT.coupling.filter(c => c.confidence >= minConf && (!crossOnly || c.crossDirectory)).slice(0, 60);
+
+  const nodeMap = new Map();
+  const hotspotMap = new Map(REPORT.hotspots.map(h => [h.path, h]));
+  edges.forEach(e => {
+    [e.fileA, e.fileB].forEach(p => {
+      if (!nodeMap.has(p)) {
+        const idx = nodeMap.size;
+        const angle = idx * 2.39996;
+        const rad = Math.min(W, H) * 0.28;
+        const hs = hotspotMap.get(p);
+        nodeMap.set(p, {
+          id: p,
+          label: splitPath(p)[1],
+          x: W / 2 + Math.cos(angle) * rad,
+          y: H / 2 + Math.sin(angle) * rad,
+          vx: 0, vy: 0,
+          r: hs ? 7 + (hs.score / 100) * 11 : 8,
+          score: hs ? hs.score : 0,
+          tier: hs ? hs.tier : 'low',
+        });
+      }
+    });
+  });
+
+  const nodes = Array.from(nodeMap.values());
+  if (graphState && graphState.raf) cancelAnimationFrame(graphState.raf);
+  graphState = { nodes, edges, dragging: null, hovered: null, raf: null };
+
+  function step() {
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i], b = nodes[j];
+        let dx = b.x - a.x, dy = b.y - a.y;
+        const dist2 = Math.max(160, dx * dx + dy * dy);
+        const f = 1400 / dist2;
+        const dist = Math.sqrt(dist2);
+        dx /= dist; dy /= dist;
+        a.vx -= dx * f; a.vy -= dy * f;
+        b.vx += dx * f; b.vy += dy * f;
+      }
+    }
+    edges.forEach(e => {
+      const a = nodeMap.get(e.fileA), b = nodeMap.get(e.fileB);
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const dist = Math.max(1, Math.sqrt(dx * dx + dy * dy));
+      const target = 115 - e.confidence * 35;
+      const k = 0.025 * (dist - target);
+      const fx = (dx / dist) * k, fy = (dy / dist) * k;
+      a.vx += fx; a.vy += fy;
+      b.vx -= fx; b.vy -= fy;
+    });
+    nodes.forEach(n => {
+      if (n === graphState.dragging) return;
+      n.vx += (W / 2 - n.x) * 0.008;
+      n.vy += (H / 2 - n.y) * 0.008;
+      n.vx *= 0.82; n.vy *= 0.82;
+      n.x = Math.max(28, Math.min(W - 28, n.x + n.vx));
+      n.y = Math.max(24, Math.min(H - 24, n.y + n.vy));
+    });
+
+    ctx.clearRect(0, 0, W, H);
+    edges.forEach(e => {
+      const a = nodeMap.get(e.fileA), b = nodeMap.get(e.fileB);
+      const hi = graphState.hovered && (graphState.hovered.id === a.id || graphState.hovered.id === b.id);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle = e.crossDirectory
+        ? (hi ? 'rgba(167,139,250,0.95)' : 'rgba(167,139,250,0.42)')
+        : (hi ? 'rgba(56,189,248,0.9)' : 'rgba(56,189,248,0.28)');
+      ctx.lineWidth = (hi ? 2.8 : 1) + e.confidence * 2.2;
+      ctx.stroke();
+    });
+
+    nodes.forEach(n => {
+      const isH = graphState.hovered === n;
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.r + (isH ? 3 : 0), 0, Math.PI * 2);
+      ctx.fillStyle = tierColor(n.tier);
+      ctx.fill();
+      ctx.lineWidth = isH ? 2.5 : 1.5;
+      ctx.strokeStyle = isH ? '#fff' : '#0b0f14';
+      ctx.stroke();
+
+      ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = isH ? '#fff' : '#cbd5e1';
+      ctx.textAlign = 'center';
+      ctx.fillText(n.label, n.x, n.y - n.r - 6);
+    });
+
+    if (!nodes.length) {
+      ctx.fillStyle = '#5b6b80';
+      ctx.font = '13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('No coupled pairs match the current filter.', W / 2, H / 2);
+    }
+
+    graphState.raf = requestAnimationFrame(step);
+  }
+  step();
+
+  function getNode(ev) {
+    const rect = canvas.getBoundingClientRect();
+    const mx = ev.clientX - rect.left;
+    const my = ev.clientY - rect.top;
+    return nodes.find(n => (n.x - mx) ** 2 + (n.y - my) ** 2 <= (n.r + 6) ** 2) || null;
+  }
+
+  canvas.onmousedown = e => { graphState.dragging = getNode(e); };
+  canvas.onmouseup = () => { graphState.dragging = null; };
+  canvas.onmouseleave = () => { graphState.dragging = null; graphState.hovered = null; hideTip(); };
+  canvas.onmousemove = e => {
+    const rect = canvas.getBoundingClientRect();
+    if (graphState.dragging) {
+      graphState.dragging.x = e.clientX - rect.left;
+      graphState.dragging.y = e.clientY - rect.top;
+      return;
+    }
+    const n = getNode(e);
+    graphState.hovered = n;
+    if (n) {
+      const deg = edges.filter(ed => ed.fileA === n.id || ed.fileB === n.id).length;
+      showTip(e, n.id, [['Hotspot score', `${n.score.toFixed(1)} (${n.tier})`], ['Coupled links', deg]]);
+    } else {
+      hideTip();
+    }
+  };
+}
+
+/* Wire up events */
+document.querySelectorAll('#tabs button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('view-' + btn.dataset.tab).classList.add('active');
+    if (btn.dataset.tab === 'hotspots') renderTreemap();
+    if (btn.dataset.tab === 'coupling') initCouplingGraph();
+  });
+});
+
+document.getElementById('tmMetric').addEventListener('change', renderTreemap);
+document.getElementById('hotspotSearch').addEventListener('input', renderHotspotTable);
+document.getElementById('hotspotTier').addEventListener('change', renderHotspotTable);
+document.getElementById('confSlider').addEventListener('input', () => { renderCouplingTable(); initCouplingGraph(); });
+document.getElementById('crossOnly').addEventListener('change', () => { renderCouplingTable(); initCouplingGraph(); });
+document.getElementById('ownerSearch').addEventListener('input', renderOwnership);
+window.addEventListener('resize', () => {
+  if (REPORT && document.getElementById('view-hotspots').classList.contains('active')) renderTreemap();
+});
+
+document.getElementById('exportJsonBtn').addEventListener('click', () => {
+  if (!REPORT) return;
+  const blob = new Blob([JSON.stringify(REPORT, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'gitstrata-report.json';
+  a.click();
+});
+
+document.getElementById('refreshBtn').addEventListener('click', async () => {
+  const res = await fetch('/api/refresh', { method: 'POST' });
+  if (res.ok) { REPORT = await res.json(); renderAll(); }
+});
+
+loadReport();
+</script>
+</body>
+</html>

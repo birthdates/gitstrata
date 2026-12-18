@@ -1,0 +1,14 @@
+# Rust build artifacts
+/target
+Cargo.lock
+
+# Local exports & scratch files
+/report.html
+/gitstrata-report.html
+*.tmp
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
